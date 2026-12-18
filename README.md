@@ -58,8 +58,29 @@ You should get back `{"status":"ok"}`. You can also open the URL in a browser.
 
 | What | URL |
 |---|---|
+| Webhook (POST, signed) | http://localhost:8000/webhooks/calls |
 | Health check (app and database) | http://localhost:8000/healthz |
 | API docs (auto-generated) | http://localhost:8000/docs |
+
+## Run the simulator
+
+The simulator (`simulator/sim.mjs`) needs Node 18 or newer. You don't need Node installed: the command below runs it in a temporary Node container. Run it from the `callpulse` folder while the app is running, in a second terminal:
+
+```bash
+docker run --rm --add-host=host.docker.internal:host-gateway -v "${PWD}/simulator:/sim:ro" node:22-alpine node /sim/sim.mjs --url http://host.docker.internal:8000/webhooks/calls --secret dev-secret --pack clean
+```
+
+- `--secret` must match `WEBHOOK_SECRET` in your `.env` (`dev-secret` by default).
+- `--pack clean|messy|all` picks the set of checks. `--check <name>` runs one check, and `--rate 3` slows delivery down.
+- The JSON report goes to standard output, and a one-line PASS or FAIL per check goes to standard error.
+- The first run downloads the `node:22-alpine` image.
+- The command works in bash, zsh and PowerShell. In Windows `cmd`, replace `${PWD}` with `%cd%`.
+
+If Node 18 or newer is installed locally, you can run it directly instead:
+
+```bash
+node simulator/sim.mjs --url http://localhost:8000/webhooks/calls --secret dev-secret --pack clean
+```
 
 ## Environment variables
 

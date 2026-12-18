@@ -7,6 +7,7 @@ from psycopg import Connection
 from app.config import get_settings
 from app.db import close_pool, get_conn, open_pool
 from app.migrate import run_migrations
+from app.routes import webhooks
 
 
 # Startup: configure logging, open the DB pool, apply migrations. Shutdown: close the pool.
@@ -21,6 +22,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="CallPulse", lifespan=lifespan)
+
+# Route modules, one per area of the API.
+app.include_router(webhooks.router)
 
 
 # Liveness + DB reachability probe for the host and uptime pinger.
