@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Cancel an older run on the same branch when a newer commit arrives.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same setup the README gives reviewers.
+      - name: Create .env from the example
+        run: cp .env.example .env
+
+      # Unit and integration tests against real Postgres (separate callpulse_test database).
+      - name: Run pytest
+        run: docker compose run --rm --build test
+
+      # Start the app the way the README does, then wait for it to report healthy.
+      - name: Start the app
+        run: |
+          docker compose up -d --build
+          for _ in $(seq 1 60); do curl -sf http://localhost:8000/healthz && exit 0; sleep 1; done
+          echo "app did not become healthy"; exit 1
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # Every check on the default seed, plus a seed that changes per run to catch seed-specific bugs.
+      - name: Run the simulator (all packs)
+        run: |
+          set -o pipefail
+          for seed in 1 $(( GITHUB_RUN_NUMBER + 100 )); do
+            echo "::group::simulator seed $seed"
+            node simulator/sim.mjs --url http://localhost:8000/webhooks/calls --secret dev-secret \
+              --pack all --seed "$seed" --rate 100 > "sim-report-seed-$seed.json"
+            echo "::endgroup::"
+          done
+
+      # Keep the simulator's JSON reports to see which metrics were wrong when a check fails.
+      - name: Upload simulator reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: simulator-reports
+          path: sim-report-seed-*.json
+          if-no-files-found: ignore
+
+      - name: App logs on failure
+        if: failure()
+        run: docker compose logs app
+
+      - name: Stop containers
+        if: always()
+        run: docker compose down -v

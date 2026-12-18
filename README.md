@@ -94,6 +94,7 @@ docker compose run --rm --build test
 
 - This builds a test image (the app plus `pytest`), starts the database if it isn't already running, and runs everything in `tests/`.
 - Tests use their own `WEBHOOK_SECRET` (`test-secret`) and their own database (`callpulse_test`, created automatically). They don't touch your data, and the app doesn't need to be running.
+- CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs these tests and the full simulator (`--pack all`, seed 1 plus a seed that changes per run) on every push to `main` and every pull request.
 - To run one file or test, add pytest arguments after `test`, for example `docker compose run --rm --build test python -m pytest -q tests/test_stats.py`.
 
 ## Environment variables
