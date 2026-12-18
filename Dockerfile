@@ -8,6 +8,11 @@ WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Test tooling only when built with DEV=true (used by the compose "test" service).
+ARG DEV=false
+COPY requirements-dev.txt .
+RUN if [ "$DEV" = "true" ]; then pip install --no-cache-dir -r requirements-dev.txt; fi
+
 # App code and SQL migrations (applied automatically on startup).
 COPY app ./app
 COPY migrations ./migrations

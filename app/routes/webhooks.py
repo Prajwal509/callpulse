@@ -6,6 +6,7 @@ from pydantic import ValidationError
 
 from app.config import get_settings
 from app.db import get_conn
+from app.projections import apply_event
 from app.schemas import WebhookEvent
 from app.security import verify_signature
 from app.store import insert_event
@@ -43,6 +44,9 @@ def receive_event(body: bytes = Depends(signed_body), conn: Connection = Depends
     if not ev.is_known:
         log.info("ignoring unknown event type %s (%s)", ev.type, ev.event_id)
         return {"status": "ignored"}
+    # Log insert and projection update commit together; a redelivered event changes nothing.
     with conn.transaction():
         stored = insert_event(conn, ev, body.decode())
+        if stored:
+            apply_event(conn, ev)
     return {"status": "accepted" if stored else "duplicate"}

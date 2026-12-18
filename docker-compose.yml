@@ -26,5 +26,22 @@ services:
       db:
         condition: service_healthy
 
+  # Test runner (only started by `docker compose run --rm --build test`); uses unique run_ids, so it can share the db.
+  test:
+    build:
+      context: .
+      args:
+        DEV: "true"
+    profiles: ["test"]
+    environment:
+      DATABASE_URL: postgresql://callpulse:callpulse@db:5432/callpulse
+      WEBHOOK_SECRET: test-secret
+    volumes:
+      - ./tests:/srv/tests:ro
+    command: python -m pytest -q -p no:cacheprovider tests
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   pgdata:
