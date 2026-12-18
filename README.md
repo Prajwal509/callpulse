@@ -1,20 +1,24 @@
 # CallPulse
 
-A service that takes in call-center webhook events and shows a live supervisor dashboard.
+A service that takes in call-center webhook events and shows a live supervisor dashboard. Design notes are in [DESIGN.md](DESIGN.md).
+
+**Live deployment:** dashboard at https://callpulse-nbrr.onrender.com/, webhook at https://callpulse-nbrr.onrender.com/webhooks/calls. The shared secret is in the submission email.
 
 ## Prerequisites
 
-| Tool | Version | Check |
-|---|---|---|
-| Git | any recent | `git --version` |
-| Docker Engine (or Docker Desktop) | 24 or newer, running | `docker info` |
-| Docker Compose plugin | v2.20 or newer | `docker compose version` |
+| Tool | Version | Needed for | Check |
+|---|---|---|---|
+| Git | any recent | cloning | `git --version` |
+| Docker Engine or Docker Desktop | 24 or newer, **running** | app, database, tests | `docker info` |
+| Docker Compose plugin | v2.20 or newer | app, database, tests | `docker compose version` |
+| Node.js | 18 or newer | the simulator (optional: it can also run in Docker, see below) | `node --version` |
+| curl | any | the health check (optional: a browser works too) | `curl --version` |
 
-Nothing else is needed. Python and Postgres run inside the containers. Port `8000` on your machine must be free.
+Python 3.12 and Postgres 16 run inside the containers, so you don't install them. Port `8000` on your machine must be free.
 
 ## Setup and start
 
-Run these from a terminal:
+Four commands from clone to running. Run them from a terminal:
 
 ```bash
 git clone https://github.com/Prajwal509/callpulse.git
@@ -42,11 +46,9 @@ Build and start the app and its database:
 docker compose up --build
 ```
 
-It is ready when the log shows `Application startup complete`. The first run downloads images and installs dependencies, so it takes a few minutes. Database migrations run automatically on startup.
+It's ready when the log shows `Application startup complete`. The first run downloads images and installs dependencies, which takes a few minutes. Database migrations run automatically on startup. Leave this terminal running and use a second one for everything below.
 
 ## Check it is running
-
-In a second terminal:
 
 ```bash
 curl http://localhost:8000/healthz
@@ -61,41 +63,62 @@ You should get back `{"status":"ok"}`. You can also open the URL in a browser.
 | Dashboard | http://localhost:8000/ |
 | Webhook (POST, signed) | http://localhost:8000/webhooks/calls |
 | Stats for a run | http://localhost:8000/api/stats?run_id=&lt;run_id&gt; |
+| Snapshot used by the dashboard | http://localhost:8000/api/runs/&lt;run_id&gt;/snapshot |
 | Health check (app and database) | http://localhost:8000/healthz |
 | API docs (auto-generated) | http://localhost:8000/docs |
 
 ## Run the simulator
 
-The simulator (`simulator/sim.mjs`) needs Node 18 or newer. You don't need Node installed: the command below runs it in a temporary Node container. Run it from the `callpulse` folder while the app is running, in a second terminal:
+Run these from the `callpulse` folder while the app is running.
+
+**With Node 18 or newer installed:**
 
 ```bash
-docker run --rm --add-host=host.docker.internal:host-gateway -v "${PWD}/simulator:/sim:ro" node:22-alpine node /sim/sim.mjs --url http://host.docker.internal:8000/webhooks/calls --secret dev-secret --pack clean
+node simulator/sim.mjs --url http://localhost:8000/webhooks/calls --secret dev-secret --pack all
 ```
 
-- `--secret` must match `WEBHOOK_SECRET` in your `.env` (`dev-secret` by default).
-- `--pack clean|messy|all` picks the set of checks. `--check <name>` runs one check, and `--rate 3` slows delivery down.
-- The JSON report goes to standard output, and a one-line PASS or FAIL per check goes to standard error.
-- The first run downloads the `node:22-alpine` image.
-- The command works in bash, zsh and PowerShell. In Windows `cmd`, replace `${PWD}` with `%cd%`.
-
-If Node 18 or newer is installed locally, you can run it directly instead:
+**Without Node.** This runs the same simulator in a temporary `node:22-alpine` container, which is downloaded on first use:
 
 ```bash
-node simulator/sim.mjs --url http://localhost:8000/webhooks/calls --secret dev-secret --pack clean
+docker run --rm --add-host=host.docker.internal:host-gateway -v "${PWD}/simulator:/sim:ro" node:22-alpine node /sim/sim.mjs --url http://host.docker.internal:8000/webhooks/calls --secret dev-secret --pack all
+```
+
+The Docker command works in bash, zsh and PowerShell. In Windows `cmd`, replace `${PWD}` with `%cd%`.
+
+- `--secret` must match `WEBHOOK_SECRET` in your `.env` (`dev-secret` by default).
+- `--pack clean|messy|all` picks the set of checks, and `--check <name>` runs one check. `--seed <n>` changes the data.
+- A one-line PASS or FAIL per check goes to standard error, and the JSON report goes to standard output. The command exits non-zero if any check fails.
+
+### Watch the dashboard update live
+
+1. Open http://localhost:8000/ in a browser. "Follow newest run" is on by default, so the page switches to each new run.
+2. Run one check slowly enough to watch:
+
+```bash
+node simulator/sim.mjs --url http://localhost:8000/webhooks/calls --secret dev-secret --check open_calls --rate 3
+```
+
+To test reconnecting, run `docker compose restart app` while a check is running. The badge shows "Reconnecting…", then "Live", and the page reloads the run's full state.
+
+### Against the deployment
+
+Use the secret from the submission email:
+
+```bash
+node simulator/sim.mjs --url https://callpulse-nbrr.onrender.com/webhooks/calls --secret <WEBHOOK_SECRET> --pack all
 ```
 
 ## Run the tests
-
-From the `callpulse` folder, after the setup steps above:
 
 ```bash
 docker compose run --rm --build test
 ```
 
-- This builds a test image (the app plus `pytest`), starts the database if it isn't already running, and runs everything in `tests/`.
-- Tests use their own `WEBHOOK_SECRET` (`test-secret`) and their own database (`callpulse_test`, created automatically). They don't touch your data, and the app doesn't need to be running.
-- CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs these tests and the full simulator (`--pack all`, seed 1 plus a seed that changes per run) on every push to `main` and every pull request.
-- To run one file or test, add pytest arguments after `test`, for example `docker compose run --rm --build test python -m pytest -q tests/test_stats.py`.
+- This builds a test image (the app plus `pytest`), starts the database if needed, and runs everything in `tests/`. The app doesn't need to be running.
+- Tests use their own `WEBHOOK_SECRET` (`test-secret`) and their own database (`callpulse_test`, created automatically), so they don't touch your data.
+- [tests/RULES.md](tests/RULES.md) maps every rule in the assignment to the test that checks it.
+- To run one file, add pytest arguments: `docker compose run --rm --build test python -m pytest -q tests/test_stats.py`.
+- CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the tests and the full simulator, on seed 1 plus a seed that changes each run, on every push to `main` and every pull request.
 
 ## Environment variables
 
@@ -103,20 +126,30 @@ These are set in `.env`; `.env.example` shows safe sample values.
 
 | Variable | Purpose | Sample |
 |---|---|---|
-| `WEBHOOK_SECRET` | Shared secret for verifying the webhook `X-Signature` HMAC-SHA256 header | `dev-secret` |
+| `WEBHOOK_SECRET` | **The webhook secret.** Used to verify the HMAC-SHA256 in the `X-Signature` header. | `dev-secret` |
 | `DATABASE_URL` | Postgres connection string. Ignored under `docker compose`, which points the app at its own database container. | `postgresql://callpulse:callpulse@localhost:5432/callpulse` |
 | `LOG_LEVEL` | Python logging level | `INFO` |
 
 ## Deploy (Render + Neon, free tiers)
 
-1. **Database:** create a free project at [neon.tech](https://neon.tech) in region **AWS US West 2 (Oregon)**, the same region as the Render service. Copy its **direct** connection string, not the pooled `-pooler` one; it ends with `?sslmode=require`.
+1. **Database:** create a free project at [neon.tech](https://neon.tech) in region **AWS US West 2 (Oregon)**. Copy its **direct** connection string, not the pooled `-pooler` one; it ends with `?sslmode=require`.
 2. **App:** in Render, choose **New → Blueprint** and pick this repository. Render reads [`render.yaml`](render.yaml), asks for `DATABASE_URL` (paste the Neon string), and generates a random `WEBHOOK_SECRET`. Migrations run on startup.
-3. **Keep-alive:** Render's free tier sleeps after 15 minutes idle. In GitHub, set the repository variable `KEEPALIVE_URL` to `https://<your-service>.onrender.com/healthz` (**Settings → Secrets and variables → Actions → Variables**). [`.github/workflows/keepalive.yml`](.github/workflows/keepalive.yml) then pings it every 5 minutes.
-4. **Check:** run the simulator against the public URL with the secret from Render's **Environment** tab:
+3. **Keep-alive:** Render's free tier sleeps after 15 minutes without outside traffic (its own health checks don't count), and waking takes longer than the simulator retries for.
+   - **Primary:** a free [cron-job.org](https://cron-job.org) job requesting exactly `https://<your-service>.onrender.com/healthz` every 5 minutes. Its **Test run** should show `200`.
+   - **Backup:** in GitHub, go to **Settings → Secrets and variables → Actions → Variables** and set `KEEPALIVE_URL` to the same URL. [`.github/workflows/keepalive.yml`](.github/workflows/keepalive.yml) pings it every 5 minutes. GitHub's schedule is best-effort and can be late, so it isn't relied on alone.
+4. **Check:** run the simulator against the public URL with the secret from Render's **Environment** tab, as in [Against the deployment](#against-the-deployment).
 
-```bash
-node simulator/sim.mjs --url https://<your-service>.onrender.com/webhooks/calls --secret <WEBHOOK_SECRET> --pack all
-```
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `Cannot connect to the Docker daemon` | Start Docker Desktop (or the Docker service), wait until `docker info` works, then retry. |
+| `port is already allocated` / `address already in use` on 8000 | Stop whatever uses port 8000, or change the left side of `"8000:8000"` in `docker-compose.yml` (and the URLs above). |
+| Simulator shows `unexpected responses` with 401s | `--secret` doesn't match `WEBHOOK_SECRET` in `.env`. Restart the app after editing `.env`: `docker compose up -d`. |
+| Docker simulator can't connect | Use `host.docker.internal` in the URL, not `localhost`, and keep the `--add-host` flag. |
+| First request to the deployment is slow (~3 s) | Neon wakes from idle. The keep-alive prevents this. |
+| Keep-alive job reports `404` | The URL has a typo; check the deployment's logs for the path it requested. It must be exactly `https://<your-service>.onrender.com/healthz`. |
+| Deployment returns `502` with header `x-render-routing: no-deploy` | Render has no live deploy (failed, cancelled or suspended); it isn't asleep. Check the service's **Events** and **Logs**, then **Manual Deploy → Deploy latest commit**. |
 
 ## Stop and reset
 
@@ -134,4 +167,4 @@ Stops the containers **and deletes the database volume**.
 
 ## Time spent
 
-To be filled in at submission.
+~2 hours. 

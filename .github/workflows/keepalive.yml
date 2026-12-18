@@ -1,11 +1,11 @@
 name: Keep-alive
 
-# Render's free tier sleeps after 15 minutes without traffic, and waking takes longer than the simulator retries for.
-# Pinging /healthz every 5 minutes keeps it (and the Neon compute behind it) awake. GitHub can delay scheduled runs,
-# so an external pinger on the same URL is a good backup.
+# Backup keep-alive. The primary is an external cron-job.org job hitting /healthz every 5 minutes; GitHub's schedule is
+# best-effort (runs can be late or skipped), so it can't be the only thing keeping Render's free tier from sleeping.
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    # Off the :00/:05 minutes, which GitHub's scheduler is busiest at (busy times are when runs get dropped).
+    - cron: "3-59/5 * * * *"
   workflow_dispatch:
 
 permissions: {}
