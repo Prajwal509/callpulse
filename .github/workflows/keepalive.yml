@@ -1,0 +1,23 @@
+name: Keep-alive
+
+# Render's free tier sleeps after 15 minutes without traffic, and waking takes longer than the simulator retries for.
+# Pinging /healthz every 5 minutes keeps it (and the Neon compute behind it) awake. GitHub can delay scheduled runs,
+# so an external pinger on the same URL is a good backup.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    # Set the repository variable KEEPALIVE_URL (e.g. https://callpulse.onrender.com/healthz) to turn this on.
+    if: vars.KEEPALIVE_URL != ''
+    steps:
+      - name: Ping health endpoint
+        env:
+          URL: ${{ vars.KEEPALIVE_URL }}
+        run: curl -fsS --retry 3 --retry-delay 10 --max-time 60 "$URL"

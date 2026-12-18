@@ -107,6 +107,17 @@ These are set in `.env`; `.env.example` shows safe sample values.
 | `DATABASE_URL` | Postgres connection string. Ignored under `docker compose`, which points the app at its own database container. | `postgresql://callpulse:callpulse@localhost:5432/callpulse` |
 | `LOG_LEVEL` | Python logging level | `INFO` |
 
+## Deploy (Render + Neon, free tiers)
+
+1. **Database:** create a free project at [neon.tech](https://neon.tech) in region **AWS US West 2 (Oregon)**, the same region as the Render service. Copy its **direct** connection string, not the pooled `-pooler` one; it ends with `?sslmode=require`.
+2. **App:** in Render, choose **New → Blueprint** and pick this repository. Render reads [`render.yaml`](render.yaml), asks for `DATABASE_URL` (paste the Neon string), and generates a random `WEBHOOK_SECRET`. Migrations run on startup.
+3. **Keep-alive:** Render's free tier sleeps after 15 minutes idle. In GitHub, set the repository variable `KEEPALIVE_URL` to `https://<your-service>.onrender.com/healthz` (**Settings → Secrets and variables → Actions → Variables**). [`.github/workflows/keepalive.yml`](.github/workflows/keepalive.yml) then pings it every 5 minutes.
+4. **Check:** run the simulator against the public URL with the secret from Render's **Environment** tab:
+
+```bash
+node simulator/sim.mjs --url https://<your-service>.onrender.com/webhooks/calls --secret <WEBHOOK_SECRET> --pack all
+```
+
 ## Stop and reset
 
 ```bash

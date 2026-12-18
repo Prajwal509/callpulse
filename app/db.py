@@ -8,10 +8,14 @@ from psycopg_pool import ConnectionPool
 _pool: ConnectionPool | None = None
 
 
-# Create the pool and block until the database accepts connections.
+# Create the pool and block until the database accepts connections. check_connection replaces connections the
+# server dropped while idle (e.g. Neon suspending its compute) instead of failing the next request with a 500.
 def open_pool(database_url: str) -> ConnectionPool:
     global _pool
-    _pool = ConnectionPool(database_url, min_size=1, max_size=10, kwargs={"row_factory": dict_row}, open=False)
+    _pool = ConnectionPool(
+        database_url, min_size=1, max_size=10, kwargs={"row_factory": dict_row},
+        check=ConnectionPool.check_connection, max_idle=300, open=False,
+    )
     _pool.open(wait=True, timeout=30)
     return _pool
 
