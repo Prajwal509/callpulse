@@ -16,9 +16,26 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 
+# Real events are a few hundred bytes; anything far larger is rejected before it is buffered or stored.
+MAX_BODY_BYTES = 64 * 1024
+
+
+# Read the body up to MAX_BODY_BYTES, failing fast on a declared or actual oversize (413).
+async def read_capped_body(request: Request) -> bytes:
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > MAX_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="body too large")
+    body = bytearray()
+    async for chunk in request.stream():  # also covers chunked bodies with no Content-Length
+        body += chunk
+        if len(body) > MAX_BODY_BYTES:
+            raise HTTPException(status_code=413, detail="body too large")
+    return bytes(body)
+
+
 # Runs before a DB connection is taken: read the raw bytes and reject bad signatures with 401.
 async def signed_body(request: Request, x_signature: str | None = Header(default=None)) -> bytes:
-    body = await request.body()
+    body = await read_capped_body(request)
     if not verify_signature(body, x_signature, get_settings().webhook_secret):
         log.warning("webhook rejected: bad signature")
         raise HTTPException(status_code=401, detail="invalid signature")

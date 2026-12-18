@@ -41,6 +41,12 @@ class WebhookEvent(BaseModel):
         dt = datetime.fromisoformat(v)
         return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
+    # The contract never requires data on every type, so an explicit null means the same as leaving it out.
+    @field_validator("data", mode="before")
+    @classmethod
+    def null_data_is_empty(cls, v: Any) -> Any:
+        return {} if v is None else v
+
     # Enforce the per-type field rules for known types; unknown types only need the common fields.
     @model_validator(mode="after")
     def check_type_fields(self) -> "WebhookEvent":

@@ -89,3 +89,31 @@ def test_duplicate_does_not_double_count_outcomes(run):
     run.send_all(run.queued("c1", 0), end, run.queued("c2", 5), end)
     s = run.stats()
     assert (s["total_calls"], s["abandoned"], s["waiting"]) == (2, 1, 1)
+
+
+# Dedupe is per run: the same event_id in a different run is a different event.
+def test_same_event_id_in_two_runs_both_stored(new_run):
+    a, b = new_run(), new_run()
+    ev = a.queued("c1", 0)
+    assert a.send(ev).json()["status"] == "accepted"
+    assert b.send({**ev, "run_id": b.id}).json()["status"] == "accepted"
+    assert a.stats()["total_calls"] == b.stats()["total_calls"] == 1
+
+
+# An explicit "data": null is the same as no data where the type doesn't need it.
+def test_null_data_accepted(run):
+    run.send_all(run.queued("c1", 0), {**run.answered("c1", 10), "data": None})
+    assert run.stats()["answered"] == 1
+
+
+# Types that need data still reject null.
+def test_null_data_rejected_when_required(run):
+    assert run.send({**run.ended("c1", 10), "data": None}).status_code == 400
+
+
+# Oversized bodies get 413 (before signature or parsing) and are not stored.
+def test_oversized_body_rejected_and_not_stored(run):
+    ev = run.queued("c1", 0)
+    ev["data"]["pad"] = "x" * 70_000
+    assert run.send(ev).status_code == 413
+    assert run.stats()["total_calls"] == 0
