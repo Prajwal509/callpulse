@@ -1,0 +1,30 @@
+services:
+  # Local Postgres; data persists in a named volume across restarts.
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: callpulse
+      POSTGRES_PASSWORD: callpulse
+      POSTGRES_DB: callpulse
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U callpulse -d callpulse"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  # The API + dashboard; reads .env, but always talks to the compose db service.
+  app:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://callpulse:callpulse@db:5432/callpulse
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
