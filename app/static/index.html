@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CallPulse</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <!-- Header: run selector, follow toggle, connection state, simulated clock -->
+  <header>
+    <h1>CallPulse</h1>
+    <label class="run-picker">Run
+      <select id="run-select"><option value="">No runs yet</option></select>
+    </label>
+    <label class="follow"><input type="checkbox" id="follow" checked> Follow newest run</label>
+    <span class="spacer"></span>
+    <span class="clock" title="Run time: the latest occurred_at received for this run">Run clock <b id="clock">—</b></span>
+    <span id="conn" class="conn conn-connecting">Connecting…</span>
+  </header>
+
+  <main>
+    <!-- Contract metrics -->
+    <section class="kpis" id="kpis"></section>
+
+    <div class="grid">
+      <!-- Calls waiting, longest first -->
+      <section class="panel">
+        <h2>Waiting <span class="count" id="waiting-count">0</span></h2>
+        <table>
+          <thead><tr><th>Call</th><th>From</th><th>Queue</th><th class="num">Waited</th></tr></thead>
+          <tbody id="waiting"></tbody>
+        </table>
+      </section>
+
+      <!-- Agents and their current status -->
+      <section class="panel">
+        <h2>Agents <span class="count" id="agent-summary"></span></h2>
+        <ul class="agents" id="agents"></ul>
+      </section>
+    </div>
+
+    <!-- Recently answered/ended calls -->
+    <section class="panel">
+      <h2>Recent calls</h2>
+      <table>
+        <thead><tr><th>Call</th><th>From</th><th>Agent</th><th>Outcome</th><th class="num">Wait</th><th class="num">Last update</th></tr></thead>
+        <tbody id="recent"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

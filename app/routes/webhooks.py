@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from psycopg import Connection
 from pydantic import ValidationError
 
+from app.broadcast import broadcaster
 from app.config import get_settings
 from app.db import get_conn
 from app.projections import apply_event
@@ -49,4 +50,7 @@ def receive_event(body: bytes = Depends(signed_body), conn: Connection = Depends
         stored = insert_event(conn, ev, body.decode())
         if stored:
             apply_event(conn, ev)
+    # Tell live dashboards only after the commit, so their re-fetch sees this event.
+    if stored:
+        broadcaster.publish(ev.run_id)
     return {"status": "accepted" if stored else "duplicate"}

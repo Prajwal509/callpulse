@@ -58,6 +58,7 @@ You should get back `{"status":"ok"}`. You can also open the URL in a browser.
 
 | What | URL |
 |---|---|
+| Dashboard | http://localhost:8000/ |
 | Webhook (POST, signed) | http://localhost:8000/webhooks/calls |
 | Stats for a run | http://localhost:8000/api/stats?run_id=&lt;run_id&gt; |
 | Health check (app and database) | http://localhost:8000/healthz |
@@ -92,7 +93,7 @@ docker compose run --rm --build test
 ```
 
 - This builds a test image (the app plus `pytest`), starts the database if it isn't already running, and runs everything in `tests/`.
-- Tests use their own `WEBHOOK_SECRET` (`test-secret`) and give every test a unique `run_id`. They can share the local database without touching your data, and the app doesn't need to be running.
+- Tests use their own `WEBHOOK_SECRET` (`test-secret`) and their own database (`callpulse_test`, created automatically). They don't touch your data, and the app doesn't need to be running.
 - To run one file or test, add pytest arguments after `test`, for example `docker compose run --rm --build test python -m pytest -q tests/test_stats.py`.
 
 ## Environment variables

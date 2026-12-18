@@ -4,8 +4,10 @@ import json
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from app.config import get_settings
 from app.main import app
@@ -13,9 +15,18 @@ from app.main import app
 T0 = datetime(2026, 1, 15, 23, 50, tzinfo=UTC)
 
 
+# Create the test database (named in DATABASE_URL) if it doesn't exist, so tests never touch dev data.
+def ensure_database(url: str) -> None:
+    name = conninfo_to_dict(url)["dbname"]
+    with psycopg.connect(make_conninfo(url, dbname="postgres"), autocommit=True) as admin:
+        if not admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone():
+            admin.execute(f'CREATE DATABASE "{name}"')
+
+
 # One app instance for the whole session; entering the client runs the lifespan (DB pool + migrations).
 @pytest.fixture(scope="session")
 def client():
+    ensure_database(get_settings().database_url)
     with TestClient(app) as c:
         yield c
 
