@@ -1,6 +1,10 @@
+import hashlib
+import hmac
 import json
 
 import pytest
+
+from app.config import get_settings
 
 
 # Signature failures: 401, and the event must not be stored.
@@ -117,3 +121,57 @@ def test_oversized_body_rejected_and_not_stored(run):
     ev["data"]["pad"] = "x" * 70_000
     assert run.send(ev).status_code == 413
     assert run.stats()["total_calls"] == 0
+
+
+# --- Gaps found when mapping ASSIGNMENT.md rules to tests ---
+
+# Empty body: unsigned is a signature failure (401); correctly signed is a malformed body (400). Neither is stored.
+def test_empty_body(run, client):
+    assert client.post("/webhooks/calls", content=b"").status_code == 401
+    assert run.send(b"").status_code == 400
+
+
+# A valid HMAC made with a different secret is still a wrong signature.
+def test_signature_with_wrong_secret_rejected(run):
+    raw = json.dumps(run.queued("c1", 0)).encode()
+    sig = "sha256=" + hmac.new(b"not-the-secret", raw, hashlib.sha256).hexdigest()
+    assert run.send(raw, signature=sig).status_code == 401
+    assert run.stored_events() == 0
+
+
+# Hex digits are case-insensitive; uppercase hex is the same signature.
+def test_signature_hex_case_insensitive(run):
+    raw = json.dumps(run.queued("c1", 0)).encode()
+    sig = "sha256=" + hmac.new(get_settings().webhook_secret.encode(), raw, hashlib.sha256).hexdigest().upper()
+    assert run.send(raw, signature=sig).status_code == 200
+
+
+# Signature is checked first: a badly signed body is 401 even if it is also malformed.
+def test_bad_signature_wins_over_malformed_body(run):
+    assert run.send(b"{not json", signature="sha256=" + "0" * 64).status_code == 401
+
+
+# occurred_at without a timezone is read as UTC, so it lines up with Z-suffixed events.
+def test_occurred_at_without_timezone_is_utc(run):
+    queued = {**run.queued("c1", 0), "occurred_at": "2026-01-15T23:50:00"}
+    run.send_all(queued, run.answered("c1", 10))
+    assert run.stats()["avg_wait_seconds"] == 10.0
+
+
+# Unknown types only need the common fields; type-specific ones are not checked.
+def test_unknown_type_without_call_id_is_ignored(run):
+    r = run.send(run.event("call.transferred", 0))
+    assert r.status_code == 200 and r.json()["status"] == "ignored"
+    assert run.stored_events() == 0
+
+
+# Unknown type with a broken common field is still a malformed body.
+def test_unknown_type_with_bad_occurred_at_rejected(run):
+    assert run.send({**run.event("call.transferred", 0), "occurred_at": "soon"}).status_code == 400
+
+
+# Retries: every redelivery gets 2xx so the vendor stops retrying, and only one row exists.
+def test_redelivery_always_2xx(run):
+    ev = run.queued("c1", 0)
+    assert [run.send(ev).status_code for _ in range(4)] == [200] * 4
+    assert run.stored_events() == 1

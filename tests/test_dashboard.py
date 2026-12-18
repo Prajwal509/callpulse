@@ -64,3 +64,9 @@ def test_broadcaster_fan_out_and_overflow():
             return q1.qsize(), q2.qsize(), q1.get_nowait()
 
     assert asyncio.run(scenario()) == (100, 100, "r0")
+
+
+# The run clock is the *latest* occurred_at seen: a late, older event never moves it backwards.
+def test_run_clock_never_moves_backwards(run):
+    run.send_all(run.queued("c1", 0), run.status("a1", 90, "available"), run.event("call.ringing", 5, call_id="c1", agent_id="a1"))
+    assert snapshot(run)["waiting"][0]["wait_seconds"] == 90.0

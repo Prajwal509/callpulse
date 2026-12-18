@@ -56,6 +56,11 @@ class Run:
         for ev in events:
             assert self.send(ev).status_code == 200, ev
 
+    # Rows actually stored in the events log for this run (bypasses the API).
+    def stored_events(self) -> int:
+        with psycopg.connect(get_settings().database_url) as conn:
+            return conn.execute("SELECT count(*) FROM events WHERE run_id = %s", (self.id,)).fetchone()[0]
+
     def stats(self) -> dict:
         r = self.client.get("/api/stats", params={"run_id": self.id})
         assert r.status_code == 200

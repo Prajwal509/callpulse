@@ -95,3 +95,51 @@ def test_runs_are_isolated(new_run):
     a, b = new_run(), new_run()
     a.send_all(a.queued("c1", 0), a.status("a1", 0, "available"))
     assert b.stats()["total_calls"] == 0 and b.stats()["agents"] == ZERO_AGENTS
+
+
+# --- Gaps found when mapping ASSIGNMENT.md rules to tests ---
+
+# "abandoned" means ended as abandoned *without being answered*; an answered call stays answered.
+def test_answered_call_ending_abandoned_is_not_abandoned(run):
+    run.send_all(run.queued("c1", 0), run.answered("c1", 5), run.ended("c1", 40, "abandoned"))
+    s = run.stats()
+    assert (s["answered"], s["abandoned"], s["in_progress"], s["waiting"]) == (1, 0, 0, 0)
+
+
+# Ended as completed but never answered: counts as a call, but not answered, abandoned or waiting.
+def test_ended_completed_without_answer(run):
+    run.send_all(run.queued("c1", 0), run.ended("c1", 30))
+    s = run.stats()
+    assert (s["total_calls"], s["answered"], s["abandoned"], s["waiting"], s["in_progress"]) == (1, 0, 0, 0, 0)
+
+
+# Nothing to divide by: only waiting calls means avg_wait and sla are 0, not an error.
+def test_only_waiting_calls_divides_by_nothing(run):
+    run.send_all(run.queued("c1", 0), run.queued("c2", 5))
+    s = run.stats()
+    assert (s["waiting"], s["avg_wait_seconds"], s["sla_percent"]) == (2, 0, 0)
+
+
+# Decimals are rounded to one place.
+def test_avg_wait_rounded_to_one_decimal(run):
+    run.send_all(run.queued("c1", 0), run.answered("c1", 1.0), run.queued("c2", 0), run.answered("c2", 2.05))
+    assert run.stats()["avg_wait_seconds"] == pytest.approx(1.5, abs=0.05)
+
+
+# Two status events with the same occurred_at: whichever wins, it must not depend on arrival order.
+def test_agent_status_tie_is_order_independent(new_run):
+    outcomes = set()
+    for order in ((0, 1), (1, 0)):
+        r = new_run()
+        events = [r.status("a1", 10, "break"), r.status("a1", 10, "available")]
+        # Same event_ids in both runs so the tie-break sees identical inputs.
+        events[0]["event_id"], events[1]["event_id"] = "e-tie-1", "e-tie-2"
+        r.send_all(*(events[i] for i in order))
+        outcomes.add(tuple(sorted((k, v) for k, v in r.stats()["agents"].items() if v)))
+    assert len(outcomes) == 1
+
+
+# Agent statuses: a later status that arrives first is not overwritten by an older one arriving late.
+def test_agent_older_status_arriving_late_is_ignored(run):
+    run.send_all(run.status("a1", 60, "offline"), run.status("a1", 0, "available"))
+    assert run.stats()["agents"]["offline"] == 1
