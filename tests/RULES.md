@@ -46,6 +46,7 @@ Every rule in ASSIGNMENT.md and where it is checked. `W` = `test_webhook.py`, `S
 | Run with no events → all zeros, not an error | S `test_unknown_run_is_all_zeros`; sim `empty_run` |
 | Nothing to divide by → `avg_wait_seconds` and `sla_percent` are 0 | S `test_only_waiting_calls_divides_by_nothing`, `test_unknown_run_is_all_zeros` |
 | Missing `call.queued`: still counted, no wait, outside SLA | S `test_call_without_queued_event`, `test_abandoned_without_queued_counts` |
+| Answer timestamped before queue (not in contract): wait clamped to 0 | S `test_answer_before_queue_is_zero_wait` |
 | Counts exact; decimals within 0.5 | sim, all checks |
 
 ## Dashboard (Core #2)

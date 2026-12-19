@@ -167,4 +167,4 @@ Stops the containers **and deletes the database volume**.
 
 ## Time spent
 
-~2 hours. 
+~3 hours. 

@@ -26,6 +26,7 @@ class Stats(BaseModel):
 
 # Call counts for one run. Waits are compared as exact intervals (no float rounding at the 20s boundary);
 # calls with no queued time have no wait, so they're excluded from the average and never count as within SLA.
+# An answer timestamped before its queue event (clock skew) is clamped to a zero wait.
 CALL_TOTALS = """
 SELECT
     count(*)                                                                    AS total_calls,
@@ -33,7 +34,7 @@ SELECT
     count(*) FILTER (WHERE end_reason = 'abandoned' AND answered_at IS NULL)    AS abandoned,
     count(*) FILTER (WHERE answered_at IS NOT NULL AND ended_at IS NULL)        AS in_progress,
     count(*) FILTER (WHERE answered_at IS NULL AND ended_at IS NULL)            AS waiting,
-    avg(extract(epoch FROM answered_at - queued_at))
+    avg(extract(epoch FROM GREATEST(answered_at - queued_at, interval '0')))
         FILTER (WHERE answered_at IS NOT NULL AND queued_at IS NOT NULL)        AS avg_wait,
     count(*) FILTER (WHERE answered_at - queued_at <= interval '20 seconds')    AS within_sla
 FROM calls

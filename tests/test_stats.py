@@ -126,6 +126,12 @@ def test_avg_wait_rounded_to_one_decimal(run):
     assert run.stats()["avg_wait_seconds"] == pytest.approx(1.5, abs=0.05)
 
 
+# An answer timestamped before its queue event counts as a zero wait, not a negative one.
+def test_answer_before_queue_is_zero_wait(run):
+    run.send_all(run.queued("c1", 10), run.answered("c1", 4), run.queued("c2", 0), run.answered("c2", 4))
+    assert (run.stats()["avg_wait_seconds"], run.stats()["sla_percent"]) == (2.0, 100.0)
+
+
 # Two status events with the same occurred_at: whichever wins, it must not depend on arrival order.
 def test_agent_status_tie_is_order_independent(new_run):
     outcomes = set()

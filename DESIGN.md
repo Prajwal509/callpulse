@@ -50,7 +50,7 @@ The stats are counts over those columns:
 - in progress = answered and not ended;
 - waiting = neither answered nor ended.
 
-The 20-second SLA compares `answered_at - queued_at` with `interval '20 seconds'` inside Postgres, so 20.000s counts and 20.001s doesn't, with no floating-point error. A call with no `queued_at` has no wait: it's excluded from the average and counts as outside the SLA.
+The 20-second SLA compares `answered_at - queued_at` with `interval '20 seconds'` inside Postgres, so 20.000s counts and 20.001s doesn't, with no floating-point error. A call with no `queued_at` has no wait: it's excluded from the average and counts as outside the SLA. An answer timestamped before its queue event (clock skew; the contract is silent) is clamped to a zero wait.
 
 **Duplicates:** `INSERT … ON CONFLICT (run_id, event_id) DO NOTHING RETURNING`. The state tables change only when a row was actually inserted, so a redelivery changes nothing and still gets `200`, which stops the vendor retrying. That includes 20 concurrent copies of one event, which is tested. Dedupe is per run because a real redelivery has the same `run_id`, and the contract doesn't promise event ids are unique across runs.
 
@@ -87,32 +87,12 @@ flowchart LR
     C -.-> DLQ[(Dead-letter topic)]
 ```
 
-1. **Per-account secrets and tenant isolation:**
-   - each account has its own webhook URL, `/webhooks/{account_id}`, and its own encrypted secret, with two active at once so secrets can be rotated without downtime;
-   - `account_id` leads every key and every query;
-   - the read API takes the account from the user's session, never from a query parameter, with Postgres row-level security as a backstop;
-   - per-account rate limits stop one noisy tenant from starving the others.
-2. **A queue between the webhook and the database:**
-   - webhooks produce to Kafka and reply `2xx` only after the broker confirms the write, so an accepted event is never lost and a slow database never makes the vendor time out;
-   - if the broker is down, the webhook replies `503` and the vendor's retries slow things down;
-   - delivery is at-least-once, so duplicates are still dropped by the idempotent insert.
-3. **Per-call summary tables, updated on write:**
-   - the same tables, now updated by consumers in batches: one multi-row insert of events, upserts for new events only, and one run-clock update per run;
-   - the consumer marks a message done only after the database commit, so a crash just replays a batch;
-   - for very large runs, a `run_stats` row of counters, updated from each call's state before and after the event, makes `/api/stats` a single-row read.
-4. **Partitioning by account and run:**
-   - the queue is keyed by `account_id:run_id`, so one consumer owns each run and consumers don't compete for the same rows;
-   - `events` is partitioned by day, with sub-partitions by account, so retention is dropping old partitions instead of running `DELETE`;
-   - the state tables are partitioned by account;
-   - when one database server saturates, shard by `account_id` (Citus or a shard map). Every query already carries it.
-5. **Redis pub/sub for SSE fan-out:**
-   - consumers publish one combined change message per run per batch, so any SSE pod can serve any viewer;
-   - snapshots come from read replicas through a 1-second cache, so 100 viewers of one run cost about one query a second.
-6. **Horizontal webhook workers:**
-   - with no database work, webhook pods are stateless async CPU work, autoscaled on request rate;
-   - consumers scale up to the partition count, and SSE and read pods scale independently;
-   - request traffic uses a connection pooler, while migrations keep a direct connection;
-   - the main metrics to watch: how far consumers lag behind (how stale the dashboard is), the dead-letter topic, 4xx/5xx counts by account, and p99 ingest latency.
+1. **Per-account secrets, tenant isolation:** `/webhooks/{account_id}` with its own encrypted secret (two active for rotation); `account_id` leads every key and query; the read API takes the account from the session, with row-level security as a backstop; per-account rate limits.
+2. **Queue between webhook and DB:** reply `2xx` only after Kafka acks, `503` if the broker is down so vendor retries back off. Delivery is at-least-once; the idempotent insert still drops duplicates.
+3. **Summary tables updated on write:** consumers apply batches (one multi-row event insert, upserts for new events, one run-clock update per run) and commit offsets after the DB commit, so a crash only replays a batch. A `run_stats` counter row makes `/api/stats` a single-row read.
+4. **Partitioning by account/run:** queue keyed by `account_id:run_id`, so one consumer owns a run and nothing contends; `events` partitioned by day and account (retention drops partitions); shard by `account_id` (Citus) when one server saturates.
+5. **Redis pub/sub for SSE fan-out:** one change message per run per batch, so any SSE pod serves any viewer; snapshots from read replicas behind a 1 s cache, so 100 viewers cost about one query a second.
+6. **Horizontal workers:** stateless webhook pods autoscale on request rate; consumers scale to the partition count; a connection pooler fronts the DB. Watch consumer lag, the dead-letter topic, 4xx/5xx per account and p99 ingest latency.
 
 ## Cuts, known bugs, next steps
 
@@ -126,7 +106,6 @@ flowchart LR
 
 **Known bugs and limitations:**
 - Wait times only change when a new event arrives for the run, because they follow the run's simulated clock.
-- If `call.answered` has an earlier `occurred_at` than `call.queued`, the wait is negative and counts as inside the SLA. The contract doesn't define this case.
 - Agent-status ties are broken by comparing `event_id` as text, which is deterministic but arbitrary.
 - Display-only fields that aren't strings are dropped silently.
 - The keep-alive depends on an external pinger (cron-job.org, with GitHub Actions as a backup whose schedule is best-effort). If both miss for 15 minutes, Render sleeps, and its ~30–50 s cold start outlasts the simulator's retries. Render's own internal health checks don't count as traffic.

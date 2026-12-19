@@ -42,9 +42,9 @@ LIMIT %s
 """
 
 
-# Seconds between two timestamps, or None when either is unknown.
+# Seconds between two timestamps (never negative), or None when either is unknown.
 def _seconds(start: datetime | None, end: datetime | None) -> float | None:
-    return round((end - start).total_seconds(), 1) if start and end else None
+    return round(max((end - start).total_seconds(), 0.0), 1) if start and end else None
 
 
 # Supervisor-facing outcome label for a call that is no longer waiting.
