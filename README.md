@@ -134,6 +134,7 @@ docker run --rm --add-host=host.docker.internal:host-gateway -v "${PWD}/simulato
 The Docker command works in bash, zsh and PowerShell. In Windows `cmd`, replace `${PWD}` with `%cd%`.
 
 - `--secret` must match `WEBHOOK_SECRET` in your `.env` (`dev-secret` by default).
+- `--pack all` runs 10 checks one after another, each as its own run with a new `run_id` (so the dashboard switches runs as it goes), then exits on its own. Ctrl+C stops it early.
 - `--pack clean|messy|all` picks the set of checks, and `--check <name>` runs one check. `--seed <n>` changes the data.
 - A one-line PASS or FAIL per check goes to standard error, and the JSON report goes to standard output. The command exits non-zero if any check fails.
 
@@ -150,11 +151,16 @@ To test reconnecting, run `docker compose restart app` while a check is running.
 
 ### Against the deployment
 
-Use the secret from the submission email:
+1. Open the deployed dashboard at https://callpulse-nbrr.onrender.com/ in a browser. "Follow newest run" switches the page to each new run.
+2. Run the simulator with the secret from the submission email:
 
 ```bash
 node simulator/sim.mjs --url https://callpulse-nbrr.onrender.com/webhooks/calls --secret <WEBHOOK_SECRET> --pack all
 ```
+
+3. To check one run's numbers, open `https://callpulse-nbrr.onrender.com/api/stats?run_id=<run_id>`, taking a `run_id` from the simulator's JSON output.
+
+The first request can take a few seconds if the deployment has been idle.
 
 ## Run the tests
 

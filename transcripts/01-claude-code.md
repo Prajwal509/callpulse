@@ -965,3 +965,52 @@ I committed the README changes and the new requirements-sim.txt to main as c1ba6
 push it
 
 I pushed c1ba6d6 to main on GitHub (Prajwal509/callpulse). This push will start the CI workflow; I haven't checked whether it passed.
+
+In the against the deployment step, do we need to specify which url to go to to see the changes?
+
+Yes, it's worth adding. That section only gives the simulator command. The dashboard address, https://callpulse-nbrr.onrender.com/, appears only in the "Live deployment" line at the top of the README. Someone who goes straight to that section isn't told where to look.
+
+I'd add two lines, mirroring the local "Watch the dashboard update live" steps:
+
+Before running the command, open https://callpulse-nbrr.onrender.com/ in a browser. "Follow newest run" switches the page to each new run.
+Afterwards, check one run's numbers at https://callpulse-nbrr.onrender.com/api/stats?run_id=<run_id>. The run_id values are in the simulator's JSON output.
+
+I could also note that the first request can take a few seconds if the deployment has gone idle. The troubleshooting table already covers that.
+
+Add the deployed dashboard URL to that section?
+
+Add it
+
+I've added the deployed dashboard address to the "Against the deployment" section of README.md. It now reads as three numbered steps:
+
+Open https://callpulse-nbrr.onrender.com/ in a browser. "Follow newest run" switches the page to each new run.
+Run the simulator against the deployed webhook, using the secret from the submission email.
+Check one run's numbers at https://callpulse-nbrr.onrender.com/api/stats?run_id=<run_id>, using a run_id from the simulator's output.
+
+I also added a one-line note that the first request can take a few seconds if the deployment has been idle. The change isn't committed or pushed yet.
+
+README.md
+
+Commit and push this README change?
+
+The simulator is running again and again. Do we have top ctrl c on terminal to stop the simulation?
+
+No, it doesn't need Ctrl+C. It isn't looping forever, it just runs several checks one after another. You can still press Ctrl+C at any point to stop it.
+
+What you're seeing: --pack all runs 10 checks in a row (baseline, open_calls, … unannounced_agent). Each check is its own short run with a new run_id. With "Follow newest run" on, the dashboard jumps to each new run as it starts, so it looks like the same simulation restarting. After the last check it prints 10 of 10 checks passed (or which ones failed) and returns you to the prompt. You can see the per-check logic at sim.mjs:216.
+
+Against the deployment it also runs more slowly. If a request fails or times out, for example while the server wakes from idle, the simulator retries it up to 4 times with short pauses (sim.mjs:174).
+
+If you want a single run, use --check:
+
+node simulator/sim.mjs --url https://callpulse-nbrr.onrender.com/webhooks/calls --secret <WEBHOOK_SECRET> --check baseline
+
+If you stop it early with Ctrl+C, the events it already sent stay stored. The run that was in progress just stays partial on the dashboard.
+
+I can add a line to the README's simulator section saying that --pack all runs 10 checks in sequence and exits on its own. Your earlier README edit for the deployment URL is also still not committed.
+
+add that line to the README
+
+I've added the line to the simulator notes in README.md. It says that --pack all runs 10 checks one after another, each as its own run with a new run_id, so the dashboard switches runs as it goes. Then the simulator exits on its own, and Ctrl+C stops it early.
+
+This edit and the earlier deployment-URL edit are both still uncommitted and unpushed.
