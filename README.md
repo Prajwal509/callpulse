@@ -11,24 +11,40 @@ A service that takes in call-center webhook events and shows a live supervisor d
 | Git | any recent | cloning | `git --version` |
 | Docker Engine or Docker Desktop | 24 or newer, **running** | app, database, tests | `docker info` |
 | Docker Compose plugin | v2.20 or newer | app, database, tests | `docker compose version` |
-| Node.js | 18 or newer | the simulator (optional: it can also run in Docker, see below) | `node --version` |
+| Python | 3.9 or newer | a virtual environment that installs Node.js for the simulator | `python3 --version` (Windows: `python --version`) |
 | curl | any | the health check (optional: a browser works too) | `curl --version` |
 
-Python 3.12 and Postgres 16 run inside the containers, so you don't install them. Port `8000` on your machine must be free.
+You don't need to install Node.js yourself: step 7 installs Node 24 into a Python virtual environment from [requirements-sim.txt](requirements-sim.txt). The app's own Python 3.12 and Postgres 16 run inside the containers. Port `8000` on your machine must be free.
 
 ## Setup and start
 
-Four commands from clone to running. Run them from a terminal:
+Run these from a terminal.
+
+**1. Start Docker.** Open the Docker Desktop app (on Linux, start the Docker service) and wait until it says it is running. On macOS you can start it from the terminal:
+
+```bash
+open -a Docker
+```
+
+Then check that the Docker engine answers. Repeat until this prints a version number instead of an error:
+
+```bash
+docker info --format '{{.ServerVersion}}'
+```
+
+**2. Clone the repository:**
 
 ```bash
 git clone https://github.com/Prajwal509/callpulse.git
 ```
 
+**3. Go into it:**
+
 ```bash
 cd callpulse
 ```
 
-Copy the sample environment file. On macOS, Linux or Git Bash:
+**4. Copy the sample environment file.** On macOS, Linux or Git Bash:
 
 ```bash
 cp .env.example .env
@@ -40,21 +56,53 @@ On Windows PowerShell, use this instead:
 Copy-Item .env.example .env
 ```
 
-Build and start the app and its database:
+**5. Build and start the app and its database:**
 
 ```bash
 docker compose up --build
 ```
 
-It's ready when the log shows `Application startup complete`. The first run downloads images and installs dependencies, which takes a few minutes. Database migrations run automatically on startup. Leave this terminal running and use a second one for everything below.
+It's ready when the log shows `Application startup complete`. The first run downloads images and installs dependencies, which takes a few minutes. Database migrations run automatically on startup. **Leave this terminal running.** Open a second terminal, `cd` into the `callpulse` folder again, and use it for everything below.
 
-## Check it is running
+**6. Check it is running:**
 
 ```bash
 curl http://localhost:8000/healthz
 ```
 
 You should get back `{"status":"ok"}`. You can also open the URL in a browser.
+
+**7. Install Node.js for the simulator** into a virtual environment, in the second terminal from the `callpulse` folder. On macOS or Linux:
+
+```bash
+python3 -m venv .venv
+```
+
+```bash
+source .venv/bin/activate
+```
+
+On Windows PowerShell, use these two instead (if activation is blocked, first run `Set-ExecutionPolicy -Scope Process Bypass`):
+
+```powershell
+python -m venv .venv
+```
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+Then, on any system:
+
+```bash
+pip install -r requirements-sim.txt
+```
+
+```bash
+node --version
+```
+
+It should print `v24.19.0`. The `node` command only exists while the virtual environment is active: in a new terminal, run the activate command from this step again first.
 
 ## Local URLs
 
@@ -69,15 +117,15 @@ You should get back `{"status":"ok"}`. You can also open the URL in a browser.
 
 ## Run the simulator
 
-Run these from the `callpulse` folder while the app is running.
-
-**With Node 18 or newer installed:**
+Run these from the `callpulse` folder, in the terminal where you activated the virtual environment (step 7), while the app is running:
 
 ```bash
 node simulator/sim.mjs --url http://localhost:8000/webhooks/calls --secret dev-secret --pack all
 ```
 
-**Without Node.** This runs the same simulator in a temporary `node:22-alpine` container, which is downloaded on first use:
+If you get `command not found: node`, the virtual environment isn't active in this terminal: run the activate command from step 7, then retry.
+
+**Alternative without the virtual environment.** This runs the same simulator in a temporary `node:22-alpine` container, downloaded on first use. Note that every `node ...` command in this README then has to be written this way, with `host.docker.internal` in place of `localhost`:
 
 ```bash
 docker run --rm --add-host=host.docker.internal:host-gateway -v "${PWD}/simulator:/sim:ro" node:22-alpine node /sim/sim.mjs --url http://host.docker.internal:8000/webhooks/calls --secret dev-secret --pack all
@@ -144,6 +192,8 @@ These are set in `.env`; `.env.example` shows safe sample values.
 | Symptom | Fix |
 |---|---|
 | `Cannot connect to the Docker daemon` | Start Docker Desktop (or the Docker service), wait until `docker info` works, then retry. |
+| `command not found: node` / `'node' is not recognized` | Activate the virtual environment in this terminal (step 7: `source .venv/bin/activate`, or `.venv\Scripts\Activate.ps1` on Windows). |
+| `python3: command not found` | Install Python 3.9 or newer from [python.org](https://www.python.org/downloads/). On Windows use `python` instead of `python3`. |
 | `port is already allocated` / `address already in use` on 8000 | Stop whatever uses port 8000, or change the left side of `"8000:8000"` in `docker-compose.yml` (and the URLs above). |
 | Simulator shows `unexpected responses` with 401s | `--secret` doesn't match `WEBHOOK_SECRET` in `.env`. Restart the app after editing `.env`: `docker compose up -d`. |
 | Docker simulator can't connect | Use `host.docker.internal` in the URL, not `localhost`, and keep the `--add-host` flag. |

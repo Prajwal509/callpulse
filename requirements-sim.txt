@@ -1,0 +1,2 @@
+# Local tooling only (not installed in the Docker image): provides the `node` command for the simulator.
+nodejs-wheel==24.19.0
